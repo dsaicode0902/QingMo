@@ -1,11 +1,12 @@
 {
   "name": "qingmo",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "轻墨 Markdown 编辑器",
   "scripts": {
     "test": "pwsh -NoProfile -File ./tests/native.ps1 && node tests/incremental.mjs && node tests/headless.mjs",
     "test:desktop": "node tests/smoke.mjs",
     "test:export": "node tests/exports.mjs",
+    "test:autosave": "node tests/autosave.mjs",
     "build": "pwsh -NoProfile -File ./build.ps1"
   },
   "license": "ISC",

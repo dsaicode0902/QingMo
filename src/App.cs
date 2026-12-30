@@ -18,7 +18,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("轻墨")]
 [assembly: AssemblyProduct("轻墨 Markdown")]
 [assembly: AssemblyDescription("轻墨 Markdown 编辑器")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 static class Bootstrap {
     internal static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QingMo");
@@ -101,8 +101,18 @@ sealed class BrowserCache : IDisposable {
     public void Dispose() { if (active!=null) active.Dispose(); }
 }
 
-class Document {
+class ExternalChange : IOException {
+    public ExternalChange() : base("文件已被其他程序修改或删除。") {}
+}
+
+class Document : IDisposable {
     public string PathName, Content, Eol;
+    public static string DraftFolder {
+        get { return Environment.GetEnvironmentVariable("QINGMO_DRAFT_FOLDER") ?? Path.Combine(Bootstrap.Home,"Drafts"); }
+    }
+    public string DraftPath { get; private set; }
+    System.Threading.EventWaitHandle draftLease;
+    string BackingFile { get { return PathName ?? DraftPath; } }
     public Encoding Codec;
     public byte[] Original;
     public string Name { get { return PathName == null ? "未命名" : Path.GetFileName(PathName); } }
@@ -141,7 +151,78 @@ class Document {
         return result;
     }
     public bool ChangedOutside() {
-        return PathName != null && (!File.Exists(PathName) || !File.ReadAllBytes(PathName).SequenceEqual(Original));
+        var file=BackingFile;
+        if (file==null) return false;
+        if (!File.Exists(file)) return true;
+        using (var input=File.OpenRead(file)) {
+            if (input.Length!=Original.Length) return true;
+            var buffer=new byte[16384];
+            int n,offset=0;
+            while ((n=input.Read(buffer,0,buffer.Length))>0)
+                for(int i=0;i<n;i++) if (buffer[i]!=Original[offset++]) return true;
+            return offset!=Original.Length;
+        }
+    }
+    // A kernel handle releases the claim even if the owning window crashes.
+    static System.Threading.EventWaitHandle Claim(string path) {
+        bool created;
+        var handle=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,
+            @"Local\QingMo.Draft."+Path.GetFileNameWithoutExtension(path).ToLowerInvariant(),out created);
+        if(created) return handle;
+        handle.Dispose();
+        return null;
+    }
+    public void Dispose() {
+        if (draftLease!=null) draftLease.Dispose();
+        draftLease=null;
+        DraftPath=null;
+    }
+    public static Document Recover(string path) {
+        path=Path.GetFullPath(path);
+        if(!String.Equals(Path.GetDirectoryName(path),Path.GetFullPath(DraftFolder),StringComparison.OrdinalIgnoreCase) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),@"^草稿-\d{8}-\d{6}-[a-f0-9]{12}\.md$"))
+            throw new IOException("请选择轻墨草稿文件。");
+        var lease=Claim(path);
+        if(lease==null) return null;
+        try {
+            var draft=Load(path);
+            draft.DraftPath=path;
+            draft.PathName=null;
+            draft.draftLease=lease;
+            return draft;
+        } catch { lease.Dispose(); throw; }
+    }
+    public static Document ResumeDraft() {
+        if (Directory.Exists(DraftFolder)) {
+            foreach(var path in Directory.GetFiles(DraftFolder,"草稿-*.md").OrderByDescending(File.GetLastWriteTimeUtc)){
+                try {
+                    var result=Recover(path);
+                    if (result!=null) return result;
+                } catch(IOException) {} catch(UnauthorizedAccessException) {}
+            }
+        }
+        return new Document();
+    }
+    public void AutoSave(string text) {
+        if(text==Content) return;
+        if(PathName!=null) { Write(PathName,text,Codec,true); return; }
+        if(text.Length==0) {
+            if (DraftPath!=null) {
+                if (ChangedOutside()) throw new ExternalChange();
+                File.Delete(DraftPath);
+                Dispose();
+            }
+            Content="";
+            Original=null;
+            return;
+        }
+        if(DraftPath!=null) { Write(DraftPath,text,Codec,true,true); return; }
+        Directory.CreateDirectory(DraftFolder);
+        var file=Path.Combine(DraftFolder,"草稿-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,12)+".md");
+        draftLease=Claim(file);
+        if (draftLease==null) throw new IOException("无法创建草稿。");
+        try { Write(file,text,Codec,false,true); }
+        catch { Dispose(); throw; }
     }
     public string LocalPath(string encodedName) {
         if (PathName == null) throw new IOException("请先保存当前文档，再打开相对路径。");
@@ -153,15 +234,36 @@ class Document {
         }
         throw new IOException("仅支持打开文档目录及其子目录内的文件。");
     }
-    public void Write(string file, string content, Encoding codec) {
-        var bytes = codec.GetPreamble().Concat(codec.GetBytes(content.Replace("\n", Eol))).ToArray();
+    public void Write(string file, string content, Encoding codec, bool check=false, bool draft=false) {
+        var raw=content.Replace("\n", Eol);
+        var mark=codec.GetPreamble();
+        var bytes=new byte[mark.Length+codec.GetByteCount(raw)];
+        mark.CopyTo(bytes,0);
+        codec.GetBytes(raw,0,raw.Length,bytes,mark.Length);
         var tmp = Path.Combine(Path.GetDirectoryName(file), ".qingmo-" + Guid.NewGuid().ToString("N") + ".tmp");
         try {
             File.WriteAllBytes(tmp, bytes);
-            if (File.Exists(file)) File.Replace(tmp, file, null);
-            else File.Move(tmp, file);
+            // Serialize the final comparison and replacement across editor windows.
+            using (var gate=new System.Threading.Mutex(false,@"Local\QingMo.Commit")) {
+                try {
+                    if(!gate.WaitOne(3000)) throw new IOException("其他窗口正在保存，请稍后再试。");
+                } catch(System.Threading.AbandonedMutexException) {}
+                try {
+                    if(check && ChangedOutside()) throw new ExternalChange();
+                    if (check || (!draft && File.Exists(file))) File.Replace(tmp,file,null);
+                    else File.Move(tmp,file);
+                } finally { gate.ReleaseMutex(); }
+            }
         } finally { if (File.Exists(tmp)) File.Delete(tmp); }
-        PathName = file;
+        if(draft) DraftPath=file;
+        else {
+            if(DraftPath!=null && !String.Equals(file,DraftPath,StringComparison.OrdinalIgnoreCase)) {
+                try { if(!ChangedOutside()) File.Delete(DraftPath); }
+                catch(IOException) {} catch(UnauthorizedAccessException) {}
+            }
+            Dispose();
+            PathName=file;
+        }
         Content = content;
         Codec = codec;
         Original = bytes;
@@ -224,6 +326,7 @@ class MainWindow : Form {
         MinimumSize = new Size(620, 410);
         Controls.Add(web);
         Shown += Initialize;
+        FormClosed += (s,e) => doc.Dispose();
         FormClosing += (s,e) => {
             if (closing || !ready) return;
             e.Cancel = true;
@@ -295,7 +398,7 @@ class MainWindow : Form {
     void Display(bool saved, string fragment = null) {
         Title(false);
         Send(new { kind=saved ? "saved":"load", text=saved ? null:doc.Content, name=doc.Name,
-            path=doc.PathName, encoding=doc.Codec.WebName.ToUpperInvariant(), version=++revision, fragment=fragment });
+            path=doc.PathName, draft=doc.DraftPath!=null, encoding=doc.Codec.WebName.ToUpperInvariant(), version=++revision, fragment=fragment });
     }
     bool Save(string text, bool copy) {
         var file = doc.PathName;
@@ -304,23 +407,37 @@ class MainWindow : Form {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return false;
                 file=dlg.FileName;
             }
-        } else {
-            if (doc.ChangedOutside()) {
-                if (MessageBox.Show(this, "磁盘上的文件已被修改或删除，确定用当前内容覆盖吗？", "轻墨", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
-            } else if (doc.Content == text) { Display(true); return true; }
         }
-        try { doc.Write(file, text, doc.Codec); }
+        bool same=String.Equals(file,doc.PathName,StringComparison.OrdinalIgnoreCase);
+        if (same && doc.Content==text && !doc.ChangedOutside()) { Display(true); return true; }
+        var codec=doc.Codec;
+        try { codec.GetByteCount(text); }
         catch (EncoderFallbackException) {
             if (MessageBox.Show(this, "原编码无法保存部分字符。改用 UTF-8 保存吗？", "轻墨", MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
-            doc.Write(file, text, new UTF8Encoding(false,true));
+            codec=new UTF8Encoding(false,true);
+        }
+        try { doc.Write(file,text,codec,same); }
+        catch (ExternalChange) {
+            if (MessageBox.Show(this, "磁盘上的文件已被修改或删除，确定用当前内容覆盖吗？\n选择“否”将保留当前编辑，可按 Ctrl+Shift+S 另存为副本。", "轻墨", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+            doc.Write(file,text,codec);
         }
         Display(true);
         return true;
     }
     bool CanLeave(string text) {
         if (doc.Content == text) return true;
-        var choice = MessageBox.Show(this, "是否保存对“" + doc.Name + "”的更改？", "轻墨", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-        return choice == DialogResult.No || (choice == DialogResult.Yes && Save(text,false));
+        if(doc.PathName!=null) return Save(text,false);
+        try { doc.AutoSave(text); Display(true); return true; }
+        catch(IOException) { return Save(text,false); }
+        catch(UnauthorizedAccessException) { return Save(text,false); }
+    }
+    void AutoSave(string text) {
+        string error=null;
+        try { doc.AutoSave(text); }
+        catch(ExternalChange) { error="文件已被外部修改或删除，自动保存已暂停"; }
+        catch(EncoderFallbackException) { error="原编码不支持部分字符，请按 Ctrl+S"; }
+        catch(Exception) { error="自动保存失败，请按 Ctrl+Shift+S 另存"; }
+        Send(new {kind="autoResult",version=revision,draft=doc.DraftPath!=null,error=error});
     }
     string ChooseExport(string format) {
         string label;
@@ -391,11 +508,11 @@ class MainWindow : Form {
             var obj = json.Deserialize<Dictionary<string,object>>(message);
             var action = (string)obj["action"];
             if (exportPath!=null && action!="output") { ack=false; return; }
-            ack=action=="close" || action=="new" || action=="open" || action=="relative" || action=="save" || action=="saveAs" || action=="export" || action=="output";
+            ack=action=="close" || action=="new" || action=="open" || action=="recover" || action=="relative" || action=="save" || action=="saveAs" || action=="export" || action=="output";
             if (action == "ready") {
                 if (ready) return;
                 ready = true;
-                try { if (initial != null) doc = Document.Load(initial); }
+                try { doc = initial!=null ? Document.Load(initial) : Document.ResumeDraft(); }
                 finally { Display(false); }
                 web.Focus();
                 return;
@@ -423,10 +540,17 @@ class MainWindow : Form {
                 return;
             }
             var text=(string)obj["text"];
-            if (action == "save" || action == "saveAs") Save(text,action=="saveAs");
-            else if (action == "open" || action == "relative" || action == "new" || action == "close") {
+            if (action=="auto") AutoSave(text);
+            else if (action == "save" || action == "saveAs") Save(text,action=="saveAs");
+            else if (action == "open" || action=="recover" || action == "relative" || action == "new" || action == "close") {
                 string path=null, fragment=null;
-                if (action == "open") {
+                if (action=="recover") {
+                    Directory.CreateDirectory(Document.DraftFolder);
+                    using(var dlg=new OpenFileDialog { Title="恢复草稿", Filter="轻墨草稿|草稿-*.md", InitialDirectory=Document.DraftFolder }) {
+                        if (dlg.ShowDialog(this)!=DialogResult.OK) return;
+                        path=dlg.FileName;
+                    }
+                } else if (action == "open") {
                     using (var dlg = new OpenFileDialog { Filter=Filter }) {
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
                         path=dlg.FileName;
@@ -438,7 +562,10 @@ class MainWindow : Form {
                 }
                 if (!CanLeave(text)) return;
                 if (action == "close") { closing=true; Close(); return; }
-                doc = path == null ? new Document() : Document.Load(path);
+                var next=path==null ? new Document() : action=="recover" ? Document.Recover(path) : Document.Load(path);
+                if(next==null) throw new IOException("该草稿已在轻墨中打开。");
+                doc.Dispose();
+                doc=next;
                 Display(false,fragment);
             }
         } catch (Exception ex) {

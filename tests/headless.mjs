@@ -50,6 +50,7 @@ try{
   await page.exposeFunction('nativeMessage',m=>{
     switch(m.action){
       case 'ready':return [payload('load')]
+      case 'auto':return [{kind:'autoResult',version:m.version,draft:!doc}]
       case 'save':
         assert.ok(doc.startsWith(dir+path.sep))
         fs.writeFileSync(doc,m.text)

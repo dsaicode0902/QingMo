@@ -12,7 +12,9 @@ execFileSync(path.join(framework,'csc.exe'),['/nologo','/codepage:65001','/out:b
   ...['UIAutomationClient','UIAutomationTypes','WindowsBase'].map(name=>'/r:'+path.join(framework,'WPF',name+'.dll')),
   path.resolve('tests/Dialog.cs')],{windowsHide:true})
 const root=fs.mkdtempSync(path.resolve('build/export-'))
-const source=path.resolve('dist/Markdown 格式示例.md')
+const source=path.join(root,'Markdown 格式示例.md')
+fs.copyFileSync('dist/Markdown 格式示例.md',source)
+fs.cpSync('dist/示例图片',path.join(root,'示例图片'),{recursive:true})
 const initial=fs.readFileSync(source)
 const proc=spawn(path.resolve('dist/QingMo.exe'),[source],{windowsHide:true,env:{...process.env,
   WEBVIEW2_USER_DATA_FOLDER:path.join(root,'profile'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0'}})
@@ -51,7 +53,7 @@ try{
     const out=path.join(root,'青松岭 导出.'+format)
     dialog('open',out)
     await page.waitForFunction(()=>!document.querySelector('#workspace').inert&&!document.querySelector('#paper'))
-    assert.equal(await page.locator('#state').innerText(),'未保存')
+    assert.ok(['未保存','已自动保存'].includes(await page.locator('#state').innerText()))
     assert.equal(await page.locator('#reader').isVisible(),format==='pdf')
     const data=fs.readFileSync(out)
     if(format==='html'){
@@ -66,12 +68,12 @@ try{
     }else assert.equal(data.toString('ascii',0,format==='pdf'?5:2),format==='pdf'?'%PDF-':'PK')
     console.log(format,data.length,'bytes')
   }
-  assert.deepEqual(fs.readFileSync(source),initial)
+  if(await page.locator('#state').innerText()==='未保存')assert.deepEqual(fs.readFileSync(source),initial)
   await page.keyboard.press('Control+z')
-  await page.waitForSelector('#state:empty',{state:'attached'})
   dialog('close')
   for(let i=0;i<50&&proc.exitCode===null;i++)await delay(100)
   assert.equal(proc.exitCode,0)
+  assert.deepEqual(fs.readFileSync(source),initial)
 }finally{
   if(browser)await browser.close()
   if(proc.exitCode===null)proc.kill()

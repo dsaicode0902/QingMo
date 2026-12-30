@@ -8,10 +8,11 @@ const $=s=>document.querySelector(s)
 const button=act=>$('[data-act="'+act+'"]')
 const icons={outline:PanelLeft,file:ChevronDown,save:Save,heading:Heading,bold:Bold,italic:Italic,list:List,task:ListChecks,quote:TextQuote,code:Code,link:Link,find:Search,prev:ChevronUp,next:ChevronDown,dismiss:X,new:FilePlus2,open:FolderOpen,saveAs:FilePenLine,associate:AppWindow}
 const host=window.chrome?.webview
-Object.assign(icons,{pdf:FileDown,docx:FileText,html:FileCode})
+Object.assign(icons,{pdf:FileDown,docx:FileText,html:FileCode,recover:FileText})
 const reader=$('#reader'),article=$('article'),editor=$('#editor'),nav=$('nav'),search=$('#find input')
 let version=0,saved,characters=0,dirty=false,reading=false,locked=false,activeMenu=null,pendingFragment=null
 let headings=[],folded=new Set(),current=-1,view,frame,readMatch=-1
+let saveTimer,inFlight=null,saveError='',savedLabel=''
 const send=(action,data={})=>host?.postMessage({action,version,...data})
 const stateFor=doc=>EditorState.create({doc,extensions:[
   history(),model,drawSelection(),EditorView.lineWrapping,placeholder('开始写作，或按 Ctrl + O 打开文档'),
@@ -24,6 +25,7 @@ const stateFor=doc=>EditorState.create({doc,extensions:[
         characters+=count(insert.toString())-count(update.startState.doc.sliceString(a,b))
       })
       status(update.state.doc)
+      scheduleSave()
       const next=update.state.field(model).headings
       if(next.length!==headings.length||next.some((h,i)=>h.label!==headings[i].label||h.level!==headings[i].level)){
         headings=next
@@ -51,11 +53,29 @@ function continueList(v){
 }
 
 function count(text){return text.replace(/\s/g,'').length}
+function showSaveState(){
+  const label=$('#state')
+  label.textContent=dirty?(saveError||'未保存'):savedLabel
+  label.classList.toggle('warning',!!saveError&&dirty)
+  label.title=saveError?'按 Ctrl+S 处理保存，或 Ctrl+Shift+S 另存为副本':''
+}
+function scheduleSave(){
+  clearTimeout(saveTimer)
+  if(!host||!dirty||saveError||locked)return
+  saveTimer=setTimeout(()=>{
+    if(locked||inFlight||!dirty||saveError)return
+    if(view.composing){scheduleSave();return}
+    // Keep the immutable CodeMirror snapshot. Typing can continue during disk I/O.
+    inFlight=view.state.doc
+    send('auto',{text:inFlight.toString()})
+  },3000)
+}
 function status(doc,force=false){
   const changed=!doc.eq(saved)
   if(changed!==dirty||force){
     dirty=changed
-    $('#state').textContent=dirty?'未保存':''
+    if(!dirty)saveError=''
+    showSaveState()
     if(!force)send('dirty',{dirty})
   }
   $('#count').textContent=characters.toLocaleString()+' 字符'
@@ -248,7 +268,7 @@ function run(act){
       menu.style.top='44px'
       break
     }
-    case 'new':case 'open':case 'save':case 'saveAs':case 'close':
+    case 'new':case 'open':case 'recover':case 'save':case 'saveAs':case 'close':
       fileAction(act)
       break
     case 'pdf':case 'html':case 'docx':
@@ -281,6 +301,19 @@ function focusEditor(){
   if(!view.state.field(model).active)view.dispatch({effects:editing.of(true)})
 }
 async function receive({data:m}){
+  if(m.kind==='autoResult'){
+    if(m.version!==version||!inFlight)return
+    saveError=m.error||''
+    if(!saveError){
+      saved=inFlight
+      savedLabel=m.draft?'草稿已保存 · Ctrl+S 另存':'已自动保存'
+    }
+    inFlight=null
+    status(view.state.doc,true)
+    send('dirty',{dirty})
+    scheduleSave()
+    return
+  }
   if(m.kind==='prepareExport'){
     $('#state').textContent='正在导出…'
     try{
@@ -295,13 +328,18 @@ async function receive({data:m}){
   }
   if(m.kind==='done'){
     document.getElementById('paper')?.remove()
-    $('#state').textContent=dirty?'未保存':''
+    showSaveState()
     if(locked){$('#workspace').inert=false;locked=false;if(reading)reader.focus();else focusEditor()}
+    scheduleSave()
     if(pendingFragment){openLink(pendingFragment);pendingFragment=null}
     return
   }
   if(m.kind==='closing'){run('close');return}
   if(m.kind!=='load'&&m.kind!=='saved')return
+  clearTimeout(saveTimer)
+  inFlight=null
+  saveError=''
+  savedLabel=m.draft?'草稿已保存 · Ctrl+S 另存':''
   version=m.version
   const pathChanged=$('#name').title!==(m.path||m.name)
   $('#name').textContent=m.name

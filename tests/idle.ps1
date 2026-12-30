@@ -2,6 +2,7 @@
 param([switch]$UseDefaultProfiles,[string]$App='dist\QingMo.exe')
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
+$env:QINGMO_DRAFT_FOLDER=Join-Path $PSScriptRoot ("..\build\idle-drafts-"+[Guid]::NewGuid().ToString('N'))
 if(!$UseDefaultProfiles){$env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $PSScriptRoot ("..\build\idle-"+[Guid]::NewGuid().ToString('N'))}
 $exe=(Resolve-Path -LiteralPath $App).Path
 $sample=(Resolve-Path -LiteralPath 'dist\Markdown 格式示例.md').Path
