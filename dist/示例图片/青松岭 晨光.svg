@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 294" width="960" height="294">
+  <title>青松岭的日出</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="100%">
+      <stop stop-color="#8cc5c2"/><stop offset=".59" stop-color="#ffe6bd"/><stop offset="1" stop-color="#ffbd89"/>
+    </linearGradient>
+    <linearGradient id="hill" x2=".2" y2="1">
+      <stop stop-color="#508e8b"/><stop offset="1" stop-color="#afd9bb"/>
+    </linearGradient>
+    <path id="tree" d="M0 0-10 21-5 19-17 36-10 34-21 54-3 50-3 65H3V50L21 54 10 34 17 36 5 19 10 21Z"/>
+    <g id="grove">
+      <use href="#tree" transform="translate(0 12) scale(.8)"/>
+      <use href="#tree" transform="translate(20)"/>
+      <use href="#tree" transform="translate(37 17) scale(.7)"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v294H0z"/>
+  <g fill="#fff3cc"><circle cx="680" cy="114" r="76" opacity=".2"/><circle cx="680" cy="114" r="47"/></g>
+  <path fill="#ffefd3" opacity=".73" d="M51 81q36-10 84-7 35-30 70-5l165 12zm445 21 113-6q22-17 57-3L801 102z"/>
+  <path fill="#9fb6a9" d="M0 157 156 124 194 131 278 95 380 138 499 98 534 108 557 103 678 159 794 115 847 124 960 56V294H0Z"/>
+  <path fill="url(#hill)" d="M0 81 54 98 110 92 165 127 191 122 284 154 352 146 437 176 524 148 611 172 686 157 722 163 842 113 904 121 960 96V294H0Z"/>
+  <path fill="#f9edd3" opacity=".58" d="M160 176q159-18 406 11t385-27l9 24q-228 39-381 12T160 176Z"/>
+  <path fill="#397976" d="M0 130Q180 141 300 201T600 238Q704 187 796 178T960 112V294H0Z"/>
+  <g fill="#24595a">
+    <use href="#grove" transform="translate(47 106) scale(1.16)"/>
+    <use href="#grove" transform="translate(109 137) scale(.67)"/>
+    <use href="#grove" transform="translate(145 149) scale(.61)"/>
+    <use href="#grove" transform="translate(850 136) scale(.67)"/>
+    <use href="#grove" transform="translate(907 79) scale(1.53)"/>
+    <path d="M0 154Q160 177 369 255T710 227L960 141V294H0Z"/>
+  </g>
+  <g stroke="#163d40" stroke-width="4" fill="none">
+    <path d="M237 138v78m-34 0 9-66h50l9 74m-64-60 58 53m-57-3 58-50m-65 0h72M237 132V62m-21 11h42m-21-24v13"/>
+    <circle cx="217" cy="73" r="4" fill="#163d40"/><circle cx="257" cy="73" r="4" fill="#163d40"/>
+    <path d="M193 163v-21h89v21m-11-21v21m-67-21v21"/>
+    <path d="M208 155v-38l29-14 29 14v38Z" fill="#b05e39"/>
+    <path d="M198 120l39-24 39 24Z" fill="#153d40"/>
+    <path fill="#ffdc83" d="M219 128h36v14h-36z"/>
+    <path d="M237 128v14"/>
+  </g>
+  <path fill="#143f42" d="M0 190Q167 220 221 207T526 283L745 248 960 214V294H0Z"/>
+  <g fill="#143f42">
+    <use href="#grove" transform="translate(8 31) scale(2.9)"/>
+    <use href="#grove" transform="translate(122 146) scale(1.17)"/>
+    <use href="#grove" transform="translate(324 189) scale(.76)"/>
+    <use href="#grove" transform="translate(798 168) scale(1.4)"/>
+    <use href="#grove" transform="translate(884 112) scale(2.1)"/>
+  </g>
+  <path fill="none" stroke="#2e5758" stroke-width="2.5" stroke-linecap="round" d="M407 65q8-1 14 6 5-9 15-9m-54-11q6-1 10 4 5-6 11-6m72 32q6-1 11 3 2-6 10-7"/>
+</svg>

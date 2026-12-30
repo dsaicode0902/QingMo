@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>轻墨</title>
+  <link rel="icon" href="data:,">
+  <link href="style.css" rel="stylesheet">
+</head>
+<body>
+  <header>
+    <div class="tools left">
+      <button data-act="outline" title="切换大纲  Ctrl+Shift+L" aria-pressed="true"></button>
+      <button data-act="file" class="labeled" title="文件">文件</button>
+      <button data-act="save" title="保存  Ctrl+S"></button>
+    </div>
+    <div class="tools formats">
+      <button data-act="heading" title="标题  Ctrl+1 至 6"></button>
+      <button data-act="bold" title="粗体  Ctrl+B"></button>
+      <button data-act="italic" title="斜体  Ctrl+I"></button>
+      <i></i>
+      <button data-act="list" title="无序列表"></button>
+      <button data-act="task" title="任务列表"></button>
+      <button data-act="quote" title="引用"></button>
+      <i></i>
+      <button data-act="code" title="行内代码  Ctrl+E"></button>
+      <button data-act="link" title="链接  Ctrl+K"></button>
+    </div>
+    <div class="tools right">
+      <div class="modes" role="group" aria-label="文档模式">
+        <button data-act="edit" aria-pressed="true" title="编辑  Ctrl+/">编辑</button>
+        <button data-act="read" aria-pressed="false" title="阅读  Ctrl+/">阅读</button>
+      </div>
+      <button data-act="find" title="查找  Ctrl+F"></button>
+    </div>
+  </header>
+  <div id="workspace">
+    <aside>
+      <div class="aside-title"><strong>大纲</strong><button data-act="collapse" title="折叠或展开全部"></button></div>
+      <nav></nav>
+      <div id="empty">添加标题后<br>将在这里显示大纲</div>
+    </aside>
+    <main>
+      <div id="editor"></div>
+      <div id="reader" tabindex="0" hidden><article></article></div>
+      <div id="find" hidden>
+        <input type="text" placeholder="查找" aria-label="查找">
+        <span id="match"></span>
+        <button data-act="prev" title="上一个  Shift+Enter"></button>
+        <button data-act="next" title="下一个  Enter"></button>
+        <button data-act="dismiss" title="关闭  Esc"></button>
+      </div>
+    </main>
+  </div>
+  <footer><span id="name"></span><span id="state"></span><span id="count"></span><span id="encoding"></span></footer>
+  <section id="file" class="menu" hidden>
+    <button data-act="new">新建<kbd>Ctrl+N</kbd></button>
+    <button data-act="open">打开…<kbd>Ctrl+O</kbd></button>
+    <button data-act="save">保存<kbd>Ctrl+S</kbd></button>
+    <button data-act="saveAs">另存为…<kbd>Ctrl+Shift+S</kbd></button>
+    <hr>
+    <button data-act="associate">设为 .md 默认应用…</button>
+  </section>
+  <section id="heading" class="menu" hidden></section>
+  <script src="app.js"></script>
+</body></html>
