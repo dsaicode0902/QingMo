@@ -35,6 +35,7 @@ static class Dialog {
         bool close=args[1]=="close";
         bool check=args[1]=="title";
         bool open=args[1]=="open";
+        bool cancel=args[1]=="cancelExport";
         for (int i=0;i<(check?200:60);i++) {
             IntPtr found=IntPtr.Zero;
             EnumWindows((h,unused)=>{
@@ -45,7 +46,8 @@ static class Dialog {
                 var title=new StringBuilder(256);
                 GetClassName(h,cls,128);
                 GetWindowText(h,title,256);
-                if(open ? cls.ToString()=="#32770"
+                if(cancel ? cls.ToString()=="#32770" && title.ToString().StartsWith("导出为 ")
+                    : open ? cls.ToString()=="#32770"
                     : check ? title.ToString()==args[2]+"  —  轻墨" : close ? (cls.ToString().StartsWith("WindowsForms10.") && title.ToString().EndsWith("轻墨"))
                     : (cls.ToString()=="#32770" && title.ToString()=="轻墨" && GetDlgItem(h,6)!=IntPtr.Zero && GetDlgItem(h,7)!=IntPtr.Zero)) {
                     found=h;
@@ -55,6 +57,7 @@ static class Dialog {
             },IntPtr.Zero);
             if(found!=IntPtr.Zero){
                 if(check) return 0;
+                if(cancel) return PostMessage(found,0x10,IntPtr.Zero,IntPtr.Zero)?0:1;
                 if(open){
                     int result=ChooseFile(found,args[2]);
                     if(result==2){Thread.Sleep(80);continue;}

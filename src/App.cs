@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -17,7 +18,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("轻墨")]
 [assembly: AssemblyProduct("轻墨 Markdown")]
 [assembly: AssemblyDescription("轻墨 Markdown 编辑器")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 static class Bootstrap {
     internal static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QingMo");
@@ -207,6 +208,7 @@ class MainWindow : Form {
     Document doc = new Document();
     bool ready, closing, waiting, busy;
     string initial;
+    string exportPath;
     readonly string browserCache;
     int revision;
 
@@ -225,7 +227,7 @@ class MainWindow : Form {
         FormClosing += (s,e) => {
             if (closing || !ready) return;
             e.Cancel = true;
-            if (!waiting && !busy) { waiting = true; Send(new { kind="closing" }); }
+            if (!waiting && !busy && exportPath==null) { waiting = true; Send(new { kind="closing" }); }
         };
     }
     async void Initialize(object sender, EventArgs args) {
@@ -258,6 +260,7 @@ class MainWindow : Form {
                 var uri = e.Request.Uri;
                 if (uri == Origin) { data = Bootstrap.Resource("index.html"); type="text/html; charset=utf-8"; }
                 if (uri == Origin+"app.js") { data = Bootstrap.Resource("app.js"); type="text/javascript; charset=utf-8"; }
+                if (uri == Origin+"export.js") { data = Bootstrap.Resource("export.js"); type="text/javascript; charset=utf-8"; }
                 if (uri == Origin+"style.css") { data = Bootstrap.Resource("style.css"); type="text/css; charset=utf-8"; }
                 if (uri.StartsWith(Origin+"img?") && e.ResourceContext == CoreWebView2WebResourceContext.Image)
                     data = ImageBytes(new Uri(uri), out type);
@@ -319,14 +322,76 @@ class MainWindow : Form {
         var choice = MessageBox.Show(this, "是否保存对“" + doc.Name + "”的更改？", "轻墨", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         return choice == DialogResult.No || (choice == DialogResult.Yes && Save(text,false));
     }
-    void ReceiveMessage(string message) {
+    string ChooseExport(string format) {
+        string label;
+        switch (format) {
+            case "html": label="HTML 网页"; break;
+            case "pdf": label="PDF 文档"; break;
+            case "docx": label="Word 文档"; break;
+            default: throw new IOException("不支持的导出格式。");
+        }
+        using (var dlg = new SaveFileDialog {
+            Title="导出为 " + label, DefaultExt=format, Filter=label+" (*."+format+")|*."+format,
+            InitialDirectory=doc.PathName==null ? "" : Path.GetDirectoryName(doc.PathName),
+            FileName=Path.GetFileNameWithoutExtension(doc.Name)+"."+format
+        }) {
+            if (dlg.ShowDialog(this)!=DialogResult.OK) return null;
+            if (!String.Equals(Path.GetExtension(dlg.FileName),"."+format,StringComparison.OrdinalIgnoreCase))
+                throw new IOException("请使用 ."+format+" 扩展名。");
+            return dlg.FileName;
+        }
+    }
+
+    static void WriteWord(string path, Dictionary<string,object> data) {
+        using (var file=File.Open(path,FileMode.CreateNew,FileAccess.Write))
+        using (var zip=new ZipArchive(file,ZipArchiveMode.Create)) {
+            foreach (var entry in new [] {"[Content_Types].xml","_rels/.rels","word/document.xml",
+                "word/styles.xml","word/numbering.xml","word/_rels/document.xml.rels"}) {
+                using (var writer=new StreamWriter(zip.CreateEntry(entry).Open(),new UTF8Encoding(false)))
+                    writer.Write((string)data[entry]);
+            }
+            int i=0;
+            foreach (string image in (System.Collections.IEnumerable)data["images"]) {
+                var bytes=Convert.FromBase64String(image);
+                using (var stream=zip.CreateEntry("word/media/image"+(++i)+".png",CompressionLevel.NoCompression).Open())
+                    stream.Write(bytes,0,bytes.Length);
+            }
+        }
+    }
+
+    async Task Export(string file, Dictionary<string,object> data) {
+        if (data.ContainsKey("error")) throw new IOException("导出失败，"+data["error"]);
+        string ext=Path.GetExtension(file).ToLowerInvariant();
+        string tmp=Path.Combine(Path.GetDirectoryName(file),".qingmo-"+Guid.NewGuid().ToString("N")+ext);
+        try {
+            if (ext==".pdf") {
+                var settings=web.CoreWebView2.Environment.CreatePrintSettings();
+                settings.PageWidth=210/25.4;
+                settings.PageHeight=297/25.4;
+                settings.MarginTop=settings.MarginBottom=settings.MarginLeft=settings.MarginRight=18/25.4;
+                settings.ShouldPrintBackgrounds=true;
+                settings.ShouldPrintHeaderAndFooter=false;
+                if (!await web.CoreWebView2.PrintToPdfAsync(tmp,settings))
+                    throw new IOException("无法生成 PDF，请检查文件夹权限和 WebView2 运行时。");
+            } else if (ext==".html") {
+                File.WriteAllText(tmp,(string)data["html"],new UTF8Encoding(false));
+            } else if (ext==".docx") {
+                await Task.Run(()=>WriteWord(tmp,data));
+            } else throw new IOException("不支持的导出格式。");
+            if (File.Exists(file)) File.Replace(tmp,file,null);
+            else File.Move(tmp,file);
+        } finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+
+    async void ReceiveMessage(string message) {
         if (busy || closing) return;
-        bool ack=false;
+        bool ack=exportPath!=null;
         busy = true;
         try {
             var obj = json.Deserialize<Dictionary<string,object>>(message);
             var action = (string)obj["action"];
-            ack=action=="close" || action=="new" || action=="open" || action=="relative" || action=="save" || action=="saveAs";
+            if (exportPath!=null && action!="output") { ack=false; return; }
+            ack=action=="close" || action=="new" || action=="open" || action=="relative" || action=="save" || action=="saveAs" || action=="export" || action=="output";
             if (action == "ready") {
                 if (ready) return;
                 ready = true;
@@ -336,6 +401,19 @@ class MainWindow : Form {
                 return;
             }
             if (!ready || (int)obj["version"] != revision) return;
+            if (action=="export") {
+                var format=(string)obj["format"];
+                exportPath=ChooseExport(format);
+                if (exportPath!=null) {
+                    Send(new {kind="prepareExport", format=format});
+                    ack=false;
+                }
+                return;
+            }
+            if (action=="output") {
+                if (exportPath!=null) await Export(exportPath,obj);
+                return;
+            }
             if (action == "dirty") { Title((bool)obj["dirty"]); return; }
             if (action == "associate") { Association.Register(); return; }
             if (action == "link") {
@@ -367,7 +445,7 @@ class MainWindow : Form {
             MessageBox.Show(this, ex.Message,"轻墨",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         } finally {
             busy = false;
-            if (ack) waiting = false;
+            if (ack) { waiting = false; exportPath=null; }
             if (ack && ready && !closing && !IsDisposed) Send(new { kind="done" });
         }
     }

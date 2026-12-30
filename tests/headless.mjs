@@ -11,7 +11,7 @@ const bundle=JSON.parse(execFileSync('pwsh',['-NoProfile','-Command',String.raw`
 $ErrorActionPreference='Stop'
 $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path 'dist/QingMo.exe').Path))
 $bundle=@{}
-foreach($key in 'index.html','app.js','style.css'){
+foreach($key in 'index.html','app.js','export.js','style.css'){
     $stream=$assembly.GetManifestResourceStream($key)
     $bytes=[IO.MemoryStream]::new()
     $stream.CopyTo($bytes)
@@ -21,7 +21,7 @@ foreach($key in 'index.html','app.js','style.css'){
 }
 $bundle | ConvertTo-Json -Compress
 `],{encoding:'utf8',windowsHide:true}))
-const mime={'index.html':'text/html','app.js':'text/javascript','style.css':'text/css'}
+const mime={'index.html':'text/html','app.js':'text/javascript','export.js':'text/javascript','style.css':'text/css'}
 const browser=await chromium.launch({headless:true,channel:'msedge',args:['--disable-gpu']})
 const example=path.resolve('dist/Markdown 格式示例.md')
 const dir=path.resolve('build/格式测试')

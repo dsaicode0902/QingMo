@@ -2,12 +2,13 @@ import {EditorState} from '@codemirror/state'
 import {EditorView,keymap,placeholder,drawSelection} from '@codemirror/view'
 import {defaultKeymap,history,historyKeymap,indentWithTab} from '@codemirror/commands'
 import {model,editing,refresh,renderReading,setBase} from './markdown'
-import {createElement,PanelLeft,ChevronDown,ChevronRight,ChevronsDownUp,ChevronsUpDown,Save,Heading,Bold,Italic,List,ListChecks,TextQuote,Code,Link,Search,ChevronUp,X,FilePlus2,FolderOpen,FilePenLine,AppWindow} from 'lucide'
+import {createElement,PanelLeft,ChevronDown,ChevronRight,ChevronsDownUp,ChevronsUpDown,Save,Heading,Bold,Italic,List,ListChecks,TextQuote,Code,Link,Search,ChevronUp,X,FilePlus2,FolderOpen,FilePenLine,AppWindow,FileText,FileCode,FileDown} from 'lucide'
 
 const $=s=>document.querySelector(s)
 const button=act=>$('[data-act="'+act+'"]')
 const icons={outline:PanelLeft,file:ChevronDown,save:Save,heading:Heading,bold:Bold,italic:Italic,list:List,task:ListChecks,quote:TextQuote,code:Code,link:Link,find:Search,prev:ChevronUp,next:ChevronDown,dismiss:X,new:FilePlus2,open:FolderOpen,saveAs:FilePenLine,associate:AppWindow}
 const host=window.chrome?.webview
+Object.assign(icons,{pdf:FileDown,docx:FileText,html:FileCode})
 const reader=$('#reader'),article=$('article'),editor=$('#editor'),nav=$('nav'),search=$('#find input')
 let version=0,saved,characters=0,dirty=false,reading=false,locked=false,activeMenu=null,pendingFragment=null
 let headings=[],folded=new Set(),current=-1,view,frame,readMatch=-1
@@ -250,6 +251,13 @@ function run(act){
     case 'new':case 'open':case 'save':case 'saveAs':case 'close':
       fileAction(act)
       break
+    case 'pdf':case 'html':case 'docx':
+      if(host){
+        locked=true
+        $('#workspace').inert=true
+        send('export',{format:act})
+      }
+      break
     case 'associate':send(act);break
     case 'outline':
       $('aside').hidden=!$('aside').hidden
@@ -272,8 +280,22 @@ function focusEditor(){
   view.focus()
   if(!view.state.field(model).active)view.dispatch({effects:editing.of(true)})
 }
-function receive({data:m}){
+async function receive({data:m}){
+  if(m.kind==='prepareExport'){
+    $('#state').textContent='正在导出…'
+    try{
+      const {prepare}=await import('./export.js')
+      const paper=document.createElement('article')
+      renderReading(paper,view.state.doc.toString())
+      send('output',await prepare(paper,m.format,$('#name').textContent))
+    }catch(e){
+      send('output',{error:e.message||'无法生成文档'})
+    }
+    return
+  }
   if(m.kind==='done'){
+    document.getElementById('paper')?.remove()
+    $('#state').textContent=dirty?'未保存':''
     if(locked){$('#workspace').inert=false;locked=false;if(reading)reader.focus();else focusEditor()}
     if(pendingFragment){openLink(pendingFragment);pendingFragment=null}
     return
@@ -336,6 +358,7 @@ document.addEventListener('click',e=>{
   if(a){e.preventDefault();if(reader.contains(a))openLink(a.getAttribute('href'))}
 })
 document.addEventListener('keydown',e=>{
+  if(locked){e.preventDefault();e.stopPropagation();return}
   if(e.isComposing)return
   if(e.key==='Escape'){
     if(activeMenu)hideMenu()

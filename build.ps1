@@ -13,8 +13,8 @@ if (!(Test-Path node_modules/esbuild)) {
 }
 node build.mjs
 if ($LASTEXITCODE) { throw "Bundle failed" }
-$resources = @('Microsoft.Web.WebView2.Core','Microsoft.Web.WebView2.WinForms','loader','index.html','style.css','app.js') | ForEach-Object { "/resource:build/$_.gz,$_" }
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /utf8output /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /win32icon:src/app.ico /win32manifest:src/app.manifest /out:build/stage/QingMo.exe /reference:System.Web.Extensions.dll /reference:build/webview/lib/net462/Microsoft.Web.WebView2.Core.dll /reference:build/webview/lib/net462/Microsoft.Web.WebView2.WinForms.dll /resource:build/licenses.txt,ThirdPartyNotices.txt @resources .\src\App.cs
+$resources = @('Microsoft.Web.WebView2.Core','Microsoft.Web.WebView2.WinForms','loader','index.html','style.css','app.js','export.js') | ForEach-Object { "/resource:build/$_.gz,$_" }
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /utf8output /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /win32icon:src/app.ico /win32manifest:src/app.manifest /out:build/stage/QingMo.exe /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll /reference:build/webview/lib/net462/Microsoft.Web.WebView2.Core.dll /reference:build/webview/lib/net462/Microsoft.Web.WebView2.WinForms.dll /resource:build/licenses.txt,ThirdPartyNotices.txt @resources .\src\App.cs
 if ($LASTEXITCODE) { throw "Compile failed" }
 if ($StageOnly) { Get-Item build/stage/QingMo.exe; return }
 Copy-Item -LiteralPath build/stage/QingMo.exe -Destination dist/QingMo.exe

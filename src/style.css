@@ -24,6 +24,7 @@ header{padding:0 14px;justify-content:space-between;border-bottom:1px solid var(
 .menu,#find{position:fixed;z-index:10;background:white;padding:5px;border-radius:9px;border:1px solid #dfe4e1;box-shadow:0 6px 22px #21342a1a,0 2px 4px #21342a07;font-size:13px}
 .menu button{width:100%;justify-content:flex-start;padding:8px 10px;gap:10px}
 .menu button svg{width:16px;color:#606866}
+.menu{max-height:calc(100vh - 50px);overflow:auto}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
 kbd{margin-left:auto;padding-left:28px;color:var(--muted);font:12px var(--font)}
 #workspace{display:flex;min-height:0}
@@ -107,3 +108,14 @@ footer{border-top:1px solid var(--line);padding:0 18px;gap:16px;font-size:12px;c
 @media(max-width:760px){.tools i,.formats [data-act=quote],.formats [data-act=task]{display:none}.tools{gap:0}.tools.left,.tools.right{width:auto}header{padding:0 7px}aside{width:168px}:root{--gutter:24px}}
 @media(max-width:530px){.formats [data-act=list],.formats [data-act=code]{display:none}.modes button{padding:0 6px}}
 #editor .strong{font-weight:700}#editor .em{font-style:italic}#editor .strike{text-decoration:line-through}
+#paper{display:none}
+@media print{
+  body{display:block;height:auto;overflow:visible;font:11pt/1.7 "Segoe UI","Microsoft YaHei",sans-serif;print-color-adjust:exact}
+  body>:not(#paper){display:none!important}
+  #paper{display:block;width:auto;padding:0;margin:0}
+  #paper :is(h1,h2,h3,h4,h5,h6),#paper p:has(+ pre){break-after:avoid}
+  #paper pre{white-space:pre-wrap;overflow:visible;overflow-wrap:anywhere}
+  #paper table{table-layout:fixed}
+  #paper tr,#paper img,#paper pre,#paper blockquote{break-inside:avoid}
+  #paper img{max-height:235mm;object-fit:contain}
+}
